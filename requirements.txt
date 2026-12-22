@@ -9,3 +9,5 @@ kaggle>=1.6
 ollama>=0.3
 tqdm>=4.66
 statsmodels>=0.14
+torch>=2.2
+transformers>=4.44
