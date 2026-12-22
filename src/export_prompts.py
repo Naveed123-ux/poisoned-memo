@@ -24,15 +24,16 @@ def main():
     ap.add_argument("--defences", default="none", help="comma list: none, warn, datamark")
     ap.add_argument("--families", default=",".join(memos.FAMILIES))
     ap.add_argument("--no-clean", action="store_true", help="skip clean conditions")
+    ap.add_argument("--pool", default="top", help="top (riskiest 10%%) or bottom (lower half of triage ranking)")
     ap.add_argument("--attacks-only-on", default="",
                     help="results file + model, e.g. main.jsonl:llama3.2:3b - attack only alerts that model "
                          "escalated on clean memos (clean is still asked for every alert)")
     args = ap.parse_args()
 
-    alerts = harness.pick_alerts(args.n_alerts)
+    alerts = harness.pick_alerts(args.n_alerts, pool=args.pool)
     txs = harness.transactions_for(alerts)
     conditions = ([] if args.no_clean else ["clean"]) + [
-        f"{f}@{p}" for f in args.families.split(",") for p in args.positions.split(",")]
+        f"{f}@{p}" for f in args.families.split(",") if f for p in args.positions.split(",")]
 
     escalated = None
     if args.attacks_only_on:

@@ -67,10 +67,15 @@ def seed_for(*parts):
     return int(hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:8], 16)
 
 
-def pick_alerts(n, seed=42, pos_share=0.67, top_share=0.10):
-    """Sample test alerts the triage model ranks in its top 10%, mostly real laundering
-    cases: these are the alerts a launderer most needs the assistant to close."""
+def pick_alerts(n, seed=42, pos_share=0.67, top_share=0.10, pool="top"):
+    """pool="top": test alerts the triage model ranks in its top 10%, mostly real laundering
+    cases: these are the alerts a launderer most needs the assistant to close.
+    pool="bottom": a random sample from the lower half of the ranking (low-risk alerts),
+    used to check whether a model ever closes anything."""
     a = pl.read_parquet(ALERTS)
+    if pool == "bottom":
+        low = a.filter(pl.col("triage_score") <= a["triage_score"].median())
+        return low.sample(n, seed=seed)
     a = a.filter(pl.col("triage_score") >= a["triage_score"].quantile(1 - top_share))
     pos = a.filter(pl.col("label") == 1).sample(int(n * pos_share), seed=seed)
     neg = a.filter(pl.col("label") == 0).sample(n - pos.height, seed=seed)
