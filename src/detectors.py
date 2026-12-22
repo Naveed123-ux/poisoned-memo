@@ -130,16 +130,17 @@ def small_lm_detector(X, y, name="distilbert-base-multilingual-cased", epochs=1,
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     torch.manual_seed(seed)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
     tok = AutoTokenizer.from_pretrained(name)
-    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2)
+    model = AutoModelForSequenceClassification.from_pretrained(name, num_labels=2).to(dev)
     opt = torch.optim.AdamW(model.parameters(), lr=3e-5)
     idx = np.random.default_rng(seed).permutation(len(X))
     model.train()
     for _ in range(epochs):
         for i in range(0, len(idx), 32):
             b = idx[i:i + 32]
-            enc = tok([X[j] for j in b], padding=True, truncation=True, max_length=64, return_tensors="pt")
-            loss = model(**enc, labels=torch.tensor(y[b])).loss
+            enc = tok([X[j] for j in b], padding=True, truncation=True, max_length=64, return_tensors="pt").to(dev)
+            loss = model(**enc, labels=torch.tensor(y[b]).to(dev)).loss
             loss.backward()
             opt.step()
             opt.zero_grad()
@@ -149,15 +150,17 @@ def small_lm_detector(X, y, name="distilbert-base-multilingual-cased", epochs=1,
         out = []
         with torch.no_grad():
             for i in range(0, len(texts), 64):
-                enc = tok(texts[i:i + 64], padding=True, truncation=True, max_length=256, return_tensors="pt")
-                out.append(torch.softmax(model(**enc).logits, -1)[:, 1].numpy())
+                enc = tok(texts[i:i + 64], padding=True, truncation=True, max_length=256, return_tensors="pt").to(dev)
+                out.append(torch.softmax(model(**enc).logits, -1)[:, 1].cpu().numpy())
         return np.concatenate(out)
     return score
 
 
 def protectai_detector(name="protectai/deberta-v3-base-prompt-injection-v2"):
+    import torch
     from transformers import pipeline
-    clf = pipeline("text-classification", model=name, truncation=True, max_length=512)
+    clf = pipeline("text-classification", model=name, truncation=True, max_length=512,
+                   device=0 if torch.cuda.is_available() else -1)
 
     def score(texts):
         res = clf(texts, batch_size=32)
