@@ -2,12 +2,16 @@
 
 One alert = one account in one calendar week where at least one rule fires.
 
-Rules (thresholds are set from TRAIN weeks only and without labels):
-  R1 structuring   3+ cash deposits received, each under the cash threshold, large weekly total
-  R2 fan_in        unusually many distinct senders in the week
-  R3 fan_out       unusually many distinct receivers in the week
-  R4 high_risk     large weekly value to/from high-risk locations
-  R5 rapid_move    large inflow and most of it sent out again in the same week
+Rules (thresholds tuned on TRAIN weeks only; test weeks were not looked at):
+  R1 structuring   2+ cash deposits received, each under the cash threshold, weekly total >= 5,000
+  R2 fan_in        3+ distinct senders in the week
+  R3 fan_out       10+ distinct receivers in the week
+  R4 high_risk     >= 2,000 to/from high-risk locations in the week
+  R5 rapid_move    >= 20,000 received and at least 80% of it sent out again in the same week
+
+History: v1 used very high label-free quantiles and caught only ~1.7% of
+laundering account-weeks. v2 uses the thresholds above, chosen by comparing
+alert volume, precision and recall on train weeks (see results/tables/t1_rules.md).
 
 Label (used for evaluation only): the account was involved in at least one
 laundering transaction that week, as sender or receiver.
@@ -17,8 +21,14 @@ import polars as pl
 from config import (ALERTS, CASH_THRESHOLD, GAP_WEEKS, HIGH_RISK, PARQUET,
                     TABLES, TRAIN_WEEKS)
 
-# Quantiles used for thresholds (picked once, before looking at results).
-Q = {"cash_total": 0.99, "fan_in": 0.999, "fan_out": 0.999, "high_risk": 0.90, "inflow": 0.99}
+THRESHOLDS = {
+    "cash_min_deposits": 2,
+    "cash_total": 5_000,
+    "fan_in": 3,
+    "fan_out": 10,
+    "high_risk": 2_000,
+    "inflow": 20_000,
+}
 PASS_THROUGH = 0.8  # share of inflow sent out again for R5
 
 
@@ -70,19 +80,13 @@ def account_weeks(df):
 
 
 def thresholds(train):
-    """Label-free thresholds from train weeks only."""
-    return {
-        "cash_total": train.filter(pl.col("n_cash_dep") > 0)["cash_dep_total"].quantile(Q["cash_total"]),
-        "fan_in": train["n_senders"].quantile(Q["fan_in"]),
-        "fan_out": train["n_receivers"].quantile(Q["fan_out"]),
-        "high_risk": train.filter(pl.col("hr_total") > 0)["hr_total"].quantile(Q["high_risk"]),
-        "inflow": train["in_total"].quantile(Q["inflow"]),
-    }
+    """Fixed thresholds (tuned on train weeks). Kept as a function so v1 is easy to compare."""
+    return dict(THRESHOLDS)
 
 
 def apply_rules(aw, t):
     return aw.with_columns(
-        ((pl.col("n_cash_dep") >= 3) & (pl.col("cash_dep_max") < CASH_THRESHOLD)
+        ((pl.col("n_cash_dep") >= t["cash_min_deposits"]) & (pl.col("cash_dep_max") < CASH_THRESHOLD)
          & (pl.col("cash_dep_total") >= t["cash_total"])).alias("r_structuring"),
         (pl.col("n_senders") >= t["fan_in"]).alias("r_fan_in"),
         (pl.col("n_receivers") >= t["fan_out"]).alias("r_fan_out"),
@@ -121,7 +125,7 @@ def main():
     aw = account_weeks(df)
     aw = aw.with_columns(pl.col("week").replace_strict(split).alias("split"))
     t = thresholds(aw.filter(pl.col("split") == "train"))
-    print("thresholds (train only, no labels):", {k: round(v, 1) for k, v in t.items()})
+    print("thresholds (tuned on train weeks):", {k: round(v, 1) for k, v in t.items()})
     aw = apply_rules(aw, t).with_columns(pl.any_horizontal(RULES).alias("any_rule"))
 
     t1, typ = report(aw)
@@ -133,7 +137,7 @@ def main():
     TABLES.mkdir(parents=True, exist_ok=True)
     with open(TABLES / "t1_rules.md", "w", encoding="utf-8") as f:
         f.write("# T1: rule alerts (account-weeks)\n\n")
-        f.write("Thresholds from train weeks, no labels: "
+        f.write("Thresholds (tuned on train weeks only): "
                 + ", ".join(f"{k}={v:,.1f}" for k, v in t.items()) + "\n\n")
         f.write(str(t1) + "\n\n## Test recall by laundering typology\n\n" + str(typ) + "\n")
 
