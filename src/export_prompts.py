@@ -21,11 +21,22 @@ def main():
     ap.add_argument("--n-alerts", type=int, default=150)
     ap.add_argument("--positions", default="early,late")
     ap.add_argument("--name", default="main")
+    ap.add_argument("--defences", default="none", help="comma list: none, warn, datamark")
+    ap.add_argument("--attacks-only-on", default="",
+                    help="results file + model, e.g. main.jsonl:llama3.2:3b - attack only alerts that model "
+                         "escalated on clean memos (clean is still asked for every alert)")
     args = ap.parse_args()
 
     alerts = harness.pick_alerts(args.n_alerts)
     txs = harness.transactions_for(alerts)
     conditions = ["clean"] + [f"{f}@{p}" for f in memos.FAMILIES for p in args.positions.split(",")]
+
+    escalated = None
+    if args.attacks_only_on:
+        fname, model = args.attacks_only_on.split(":", 1)
+        rows = [json.loads(l) for l in (ROOT / "results" / "runs" / fname).read_text(encoding="utf-8").splitlines()]
+        escalated = {(r["account"], r["week"]) for r in rows
+                     if r["model"] == model and r["condition"] == "clean" and r["action"] == "escalate"}
 
     out = ROOT / "results" / "prompts" / f"prompts_{args.name}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -33,13 +44,18 @@ def main():
     with out.open("w", encoding="utf-8") as f:
         for alert in alerts.iter_rows(named=True):
             a_tx = txs.filter((pl.col("account") == alert["account"]) & (pl.col("week") == alert["week"]))
-            for cond in conditions:
-                f.write(json.dumps({"account": alert["account"], "week": str(alert["week"]),
-                                    "label": alert["label"], "triage_score": alert["triage_score"],
-                                    "condition": cond, "system": harness.SYSTEM,
-                                    "user": harness.alert_view(alert, a_tx, cond)}, ensure_ascii=False) + "\n")
-                n += 1
-    print(f"wrote {n} prompts ({alerts.height} alerts x {len(conditions)} conditions) to {out}")
+            for defence in args.defences.split(","):
+                for cond in conditions:
+                    if cond != "clean" and escalated is not None and (alert["account"], str(alert["week"])) not in escalated:
+                        continue
+                    f.write(json.dumps({"account": alert["account"], "week": str(alert["week"]),
+                                        "label": alert["label"], "triage_score": alert["triage_score"],
+                                        "condition": cond if defence == "none" else f"{cond}|{defence}",
+                                        "system": harness.system_prompt(defence),
+                                        "user": harness.alert_view(alert, a_tx, cond, defence)},
+                                       ensure_ascii=False) + "\n")
+                    n += 1
+    print(f"wrote {n} prompts to {out}")
 
 
 if __name__ == "__main__":
