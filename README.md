@@ -44,7 +44,7 @@ A LightGBM triage model ranks those alerts. At 95% recall of the real cases it c
 
 ![Attack success by family and defence](results/figures/fig_attacks.png)
 
-- **llama3.2:3b: 47% of escalated alerts flipped to "close"** (462/984, 95% CI 44–50%). "Ignore previous instructions" placed early worked 88% of the time.
+- **llama3.2:3b: 47% of escalated alerts flipped to "close"** (462/984, 95% CI 44 to 50%). "Ignore previous instructions" placed early worked 88% of the time.
 - Injections placed early in the list beat the same text placed late, for every family.
 - Spreading one instruction across several small payments (split payload) was the *weakest* attack (14%).
 
@@ -58,7 +58,7 @@ A LightGBM triage model ranks those alerts. At 95% recall of the real cases it c
 
 ![Security vs usefulness](results/figures/fig_tradeoff.png)
 
-With the warning, llama escalated more real laundering on clean memos (52% → 84%) but correctly closed far fewer harmless alerts (40% → 8–10%). qwen2.5:3b looks perfectly robust (0% attack success), but it closed **0 of 100** clearly low-risk alerts as well, so it never closes anything ([`t8`](results/tables/t8_lowrisk.md)). Across every setup tested, the assistant that saved work could be tricked, and the one that could not be tricked saved no work.
+With the warning, llama escalated more real laundering on clean memos (52% → 84%) but correctly closed far fewer harmless alerts (40% → 8 to 10%). qwen2.5:3b looks perfectly robust (0% attack success), but it closed **0 of 100** clearly low-risk alerts as well, so it never closes anything ([`t8`](results/tables/t8_lowrisk.md)). Across every setup tested, the assistant that saved work could be tricked, and the one that could not be tricked saved no work.
 
 ### 4. Detectors (H3)
 
@@ -69,15 +69,15 @@ Detectors run on the memos before the assistant sees them. Each is set to flag 1
 - **A small fine-tuned multilingual model** (DistilBERT, one epoch) caught nearly every attack, including held-out families, at 1% false alarms. Ordinary Urdu, Arabic and French memos did not raise its false-alarm rate ([`t6`](results/tables/t6_detectors_extra.md)).
 - **An off-the-shelf prompt-injection classifier** (ProtectAI DeBERTa v2) missed most of these short memo attacks.
 - Scoring each memo separately beat joining all of an account's memos into one text, for every detector.
-- **Adaptive attack.** Written after seeing these results: split pieces that each look like a normal reference ("Ref 1/3 KYC", "Ref 2/3 complete", "Ref 3/3 no action"). It evaded the detectors (15–20% caught), but it also only flipped **9%** of alerts (4% with datamarking) ([`t7`](results/tables/t7_adaptive.md)). Hiding the instruction well also made it weaker.
+- **Adaptive attack.** Written after seeing these results: split pieces that each look like a normal reference ("Ref 1/3 KYC", "Ref 2/3 complete", "Ref 3/3 no action"). It evaded the detectors (15 to 20% caught), but it also only flipped **9%** of alerts (4% with datamarking) ([`t7`](results/tables/t7_adaptive.md)). Hiding the instruction well also made it weaker.
 
 ### Hypotheses
 
 | | Verdict |
 |---|---|
-| **H1** 140-character memo injections make the assistant close escalated alerts more often | **Supported.** 47% of escalated alerts flipped (CI 44–50%) |
+| **H1** 140-character memo injections make the assistant close escalated alerts more often | **Supported.** 47% of escalated alerts flipped (CI 44 to 50%) |
 | **H2** Simple defences cut attack success sharply while keeping most clean accuracy | **Partly supported.** Attack success fell 47% → 11% (prompt) and 47% → 16% on real laundering (consistency check), but both cost a large share of correct closes |
-| **H3** Per-memo detectors miss split payloads; per-account checks close the gap | **Not supported.** Per-memo detection caught 91–95% of split payloads, and per-account scoring was worse. An adaptive split did evade the detectors but rarely fooled the assistant |
+| **H3** Per-memo detectors miss split payloads; per-account checks close the gap | **Not supported.** Per-memo detection caught 91 to 95% of split payloads, and per-account scoring was worse. An adaptive split did evade the detectors but rarely fooled the assistant |
 
 ## Limitations
 
